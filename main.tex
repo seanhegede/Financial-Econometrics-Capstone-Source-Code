@@ -1,0 +1,530 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf,skip=6pt]{caption}
+\usepackage{float}
+\usepackage[section]{placeins} % keeps floats inside their own section
+\usepackage{authblk}
+\usepackage{listings}
+\usepackage[numbers]{natbib}   % fixes the undefined \citep (printed "duan", "corsi", "mz" in the PDF)
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue,citecolor=blue]{hyperref}
+\usepackage{setspace}
+\usepackage{xurl}
+\renewcommand{\topfraction}{0.85}\renewcommand{\bottomfraction}{0.7}\renewcommand{\textfraction}{0.1}\renewcommand{\floatpagefraction}{0.6}
+\setstretch{1.1}
+\raggedbottom
+\widowpenalty=10000 \clubpenalty=10000
+\setlength{\bibsep}{2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single,numbers=left}
+\newcommand{\RV}{\mathrm{RV}}
+
+
+\title{Predicting Gilead's Volatility:\\Earnings Days, the Daily Range, and Beyond GARCH}
+\author{Sean Hegede}
+\affil{Department of Economics, University of San Francisco}
+\date{December 17, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This paper asks how well the stock of Gilead Sciences (GILD) can be forecast, using daily Yahoo Finance data from February 2001 to October 2026 and earnings dates from SEC EDGAR. Returns turn out to be almost impossible to predict, as an ARMA(4,4) model with lagged S\&P 500 returns and lagged absolute GILD returns does not beat a constant-mean forecast out of sample. Volatility, however, clusters strongly, and a GARCH(1,1) model with Student-$t$ errors captures much of that pattern. I then test a rolling HAR regression for the log daily variance measure, combining the overnight gap and high-low range with an earnings-day indicator (HAR\_E). The regression says that an earnings reaction day has about 8.9 times the variance of a comparable ordinary day ($t=14.5$). Over two non-overlapping 1,600-day windows, HAR\_E has the lowest RMSE of the models I compare and beats standard GARCH-$t$, with QLIKE gains of 0.13 and 0.12 ($p\le 0.003$). The picture is less clear against a GARCH-$t$ that is also given the earnings dates. On GILD, HAR\_E wins clearly in 2014--2020 but not significantly in 2020--2026 ($p=0.10$). On 11 other stocks, however, it beats that benchmark in both windows ($p<0.001$).
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+Gilead Sciences, Inc.\ (Nasdaq: GILD) is a biopharmaceutical company in Foster City, California, best known for its HIV drugs. I picked it because it is large, heavily traded, and has a long price history, and because single events like earnings or trial results can move its price a lot. Its two worst days, December 22, 2014 and February 17, 2012, were both drops of about 15 percent in log terms, while the S\&P 500 barely moved on either day.
+
+Earnings show how much one announcement can matter: Gilead reported its third-quarter 2026 results on October 29, 2026, and the stock rose 3 percent the next trading day \citep{gild}. Sales grew 13 percent to \$8.3 billion, yet the company also guided to a full-year loss per share because of about \$12.4 billion in acquired in-process R\&D charges. Since news like this arrives on a fixed calendar, GILD makes a good test case for volatility models.
+
+The paper first asks whether GILD's returns can be forecast and, if they cannot, whether its volatility can. It then asks whether two things that standard models ignore, the earnings calendar and the daily price range, make the volatility forecasts better. Section~2 describes the data, Section~3 fits an ARMA model for returns, and Section~4 fits a GARCH model for volatility. Section~5 builds a rolling HAR regression with earnings terms, and Section~6 concludes.
+
+%=====================================================================
+\section{Data Description}
+\FloatBarrier
+\subsection{Sources and Variables}
+I downloaded daily prices and volume for GILD, the S\&P 500 (\texttt{\^{}GSPC}), the iShares Nasdaq Biotechnology ETF (IBB) and the VIX from Yahoo Finance using the R package \texttt{quantmod}, and I took the earnings dates from SEC EDGAR \citep{data}. The sample has 6,467 daily observations from February 13, 2001 to October 30, 2026, with the start date set by the latest-starting series, and three zero-volume days were replaced with the previous day's volume. Section~5 uses GILD data through November 27, 2026.
+
+Returns are 100 times the change in the log adjusted close. The overnight gap is
+\[ 100\log\bigl(\text{open}_t^{adj}/\text{close}_{t-1}^{adj}\bigr), \]
+and the Parkinson range variance \citep{park} is $(100\log(\text{high}_t/\text{low}_t))^2/(4\ln 2)$. My daily variance measure $\RV_t$ is the squared gap plus the range variance, with a floor of 0.001. Because it uses the whole day's price path, it is much less noisy than a squared return, and that is why it serves as the dependent variable in Section~5. The earnings reaction day $E_t$ equals 1 on the day the market reacts to a release: EDGAR gives 90 of these days for GILD, from October 22, 2004 to October 30, 2026.
+
+\FloatBarrier
+\subsection{Descriptive Statistics}
+\begin{table}[H]\centering
+\caption{Descriptive statistics, daily, $N=6{,}467$}\label{tab:desc}
+\begin{tabular}{lrrrrrr}
+\toprule
+Variable & Mean & SD & Min & Max & Skew & Kurtosis\\
+\midrule
+GILD return (\%) & 0.073 & 2.095 & $-15.477$ & 12.949 & $-0.067$ & 9.158\\
+S\&P 500 return (\%) & 0.027 & 1.202 & $-12.765$ & 10.957 & $-0.375$ & 14.344\\
+IBB return (\%) & 0.029 & 1.633 & $-9.474$ & 9.410 & $-0.204$ & 5.737\\
+Change in VIX & 0.000 & 1.823 & $-18.710$ & 24.860 & 1.405 & 29.140\\
+GILD volume change (\%) & $-0.024$ & 38.582 & $-183.522$ & 217.712 & 0.317 & 5.292\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both return series have fat tails: the kurtosis in Table~\ref{tab:desc} is 9.2 for GILD and 14.3 for the S\&P 500, against 3 for a normal distribution, and the QQ plots in Figure~\ref{fig:desc} show both tails bending away from the line. Table~\ref{tab:diag} adds that GILD has 44 days more than 4 standard deviations from the mean, the S\&P 500 has 45, and IBB has 22, while a normal distribution would give only about 0.4. The following Box tests all reject at $p<0.0001$ for GILD and the S\&P 500, whether they are run on returns or on squared returns. IBB gives the same answer except for the Ljung-Box test on returns, which is not significant at $p=0.078$.
+
+\begin{table}[H]\centering
+\caption{Diagnostic tests on daily returns ($p$-values, except the last row)}\label{tab:diag}
+\begin{tabular}{lrrr}
+\toprule
+Test & GILD & S\&P 500 & IBB\\
+\midrule
+Jarque-Bera & $<0.0001$ & $<0.0001$ & $<0.0001$\\
+Ljung-Box, returns (10 lags) & $<0.0001$ & $<0.0001$ & 0.078\\
+Ljung-Box, squared returns (10 lags) & $<0.0001$ & $<0.0001$ & $<0.0001$\\
+Days beyond 4 SD (count) & 44 & 45 & 22\\
+\bottomrule
+\end{tabular}
+
+\end{table}
+
+Volatility clustering shows up in Figure~\ref{fig:hist}, where the autocorrelations of squared GILD returns are positive at all 40 lags. GILD also moves with the market. Table~\ref{tab:corr} shows a correlation of 0.45 with the S\&P 500 and 0.64 with IBB, and a correlation of $-0.36$ with the change in the VIX.
+
+\begin{table}[H]\centering
+\caption{Correlations between the daily series}\label{tab:corr}
+\begin{tabular}{lrrrrr}
+\toprule
+ & GILD & S\&P 500 & IBB & $\Delta$VIX & Volume chg.\\
+\midrule
+GILD & 1.000 & 0.452 & 0.640 & $-0.364$ & $-0.008$\\
+S\&P 500 & 0.452 & 1.000 & 0.699 & $-0.807$ & $-0.039$\\
+IBB & 0.640 & 0.699 & 1.000 & $-0.575$ & $-0.028$\\
+$\Delta$VIX & $-0.364$ & $-0.807$ & $-0.575$ & 1.000 & 0.055\\
+Volume chg. & $-0.008$ & $-0.039$ & $-0.028$ & 0.055 & 1.000\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.68\textwidth]{aujus1.png}
+\caption{GILD adjusted close and daily return, with QQ plots for GILD and the S\&P 500.}\label{fig:desc}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.74\textwidth]{keenan.png}
+\caption{Histogram of GILD returns against a normal density, and ACF of squared GILD returns.}\label{fig:hist}
+\end{figure}
+
+\FloatBarrier
+\subsection{Earnings Dates}
+Earnings days stand out in the data. Table~\ref{tab:earn} shows that the median absolute overnight gap is 2.43\% on earnings reaction days and 0.37\% on other days, which makes earnings gaps about 6.6 times larger, and that mean $\RV_t$ is 19.6 on reaction days but only 4.4 on other days. Of the reaction days, 87\% have a gap above the 75th percentile of all gaps. However, earnings do not explain everything, because only 31\% of the largest 1\% of gaps fall on earnings days, and so many of the biggest overnight moves must come from other news. Figure~\ref{fig:earn} shows the distribution of gaps on both kinds of days and marks the earnings days on the volatility series.
+
+\begin{table}[H]\centering
+\caption{Earnings reaction days compared with other days}\label{tab:earn}
+\begin{tabular}{lrr}
+\toprule
+ & Earnings days & Other days\\
+\midrule
+Number of days & 90 & 6,377\\
+Median $|$overnight gap$|$ (\%) & 2.43 & 0.37\\
+Mean $\RV_t$ & 19.6 & 4.4\\
+\bottomrule
+\end{tabular}
+
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.49\textwidth]{joo7.png}\hfill
+\includegraphics[width=0.49\textwidth]{joo2.png}
+\caption{Absolute overnight gap on earnings reaction days and other days (left); 22-day average daily volatility with earnings reaction days marked (right).}\label{fig:earn}
+\end{figure}
+
+\FloatBarrier
+\subsection{Unit Roots}
+\begin{table}[H]\centering
+\caption{Augmented Dickey-Fuller tests (5 lagged differences)}\label{tab:adf}
+\begin{tabular}{lrr}
+\toprule
+Series & Level (const.\ + trend) & First difference\\
+\midrule
+ln GILD price & $-2.803$ & $-36.021$\\
+ln S\&P 500 & $-2.477$ & $-35.684$\\
+ln IBB & $-2.995$ & $-34.465$\\
+VIX & $-6.761$ & $-37.485$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 5\% critical values are $-3.41$ for levels and $-2.86$ for differences, and since the log prices have unit roots but their differences are stationary, I model returns instead of prices. The VIX is stationary in levels. I also ran the test directly on the return series, which has one more observation than the differenced log prices and is not shown in Table~\ref{tab:adf}. It gives statistics of $-36.0$ for GILD, $-35.7$ for the S\&P 500, $-34.4$ for IBB, $-37.5$ for the change in the VIX and $-48.3$ for the volume change, so all of the return series are stationary (Figure~\ref{fig:ur}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.66\textwidth]{joo1.png}
+\caption{Log GILD price, log S\&P 500, log IBB and the VIX level.}\label{fig:ur}
+\end{figure}
+
+%=====================================================================
+\section{ARMA Model}
+\FloatBarrier
+\subsection{Specification and Estimation}
+GILD's returns have a small amount of autocorrelation that is still statistically significant, since the Ljung-Box test rejects at lags 5, 10 and 20 ($p<0.0001$ at each), but the plot in Figure~\ref{fig:acf} shows no partial autocorrelation larger than about 0.07 in absolute value.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.49\textwidth]{acf.png}\hfill
+\includegraphics[width=0.49\textwidth]{pacf.png}
+\caption{ACF and PACF of GILD returns.}\label{fig:acf}
+\end{figure}
+
+To choose a model, I searched over ARMA$(p,q)$ orders with $p,q\le 2$ and up to two of eight lagged candidate variables, which were the S\&P 500 return, the IBB return, the change in the VIX, the volume change, the absolute GILD return, a Monday dummy, an S\&P down-day term and an S\&P $\times$ VIX interaction. That gives $9\times 37 = 333$ specifications, and I ranked them by AIC using the data without the last 60 days. The best one used the lagged S\&P 500 return and the lagged absolute GILD return, and I allowed orders up to $(4,4)$ with those two regressors held fixed.
+
+\begin{table}[H]\centering
+\caption{Information criteria, training sample (excluding the last 60 days)}\label{tab:ic}
+\begin{tabular}{lrrr}
+\toprule
+Model & Parameters & AIC & BIC\\
+\midrule
+Mean only & 1 & 27,676.1 & 27,689.6\\
+AR(1) & 2 & 27,667.2 & 27,687.5\\
+ARMA(2,2) + X & 7 & 27,608.9 & 27,663.0\\
+ARMA(4,4) + X & 11 & 27,604.7 & 27,685.9\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Going from AR(1) to ARMA(2,2) with the two extra regressors lowers AIC by about 58 points, and by 67 points compared with the mean-only model. Table~\ref{tab:ic} does not separate the ARMA terms from the regressors, so I do not credit the improvement to either one alone. Moving from ARMA(2,2) to ARMA(4,4) lowers AIC by only 4.2 points and costs four more parameters; however, I keep ARMA(4,4) for the sake of this class although BIC prefers the smaller model.
+
+\begin{table}[H]\centering
+\caption{ARMA(4,4) with exogenous terms, full sample}\label{tab:arma}
+\begin{tabular}{lrrr}
+\toprule
+Term & Estimate & SE & $p$-value\\
+\midrule
+AR1 & 0.025 & 0.133 & 0.852\\
+AR2 & $-0.380$ & 0.124 & 0.002\\
+AR3 & $-0.015$ & 0.134 & 0.910\\
+AR4 & 0.602 & 0.125 & $<0.001$\\
+MA1 & $-0.055$ & 0.126 & 0.663\\
+MA2 & 0.310 & 0.119 & 0.009\\
+MA3 & $-0.006$ & 0.126 & 0.963\\
+MA4 & $-0.662$ & 0.120 & $<0.001$\\
+Intercept & 0.073 & 0.020 & 0.0002\\
+Lagged S\&P return (std.) & $-0.091$ & 0.029 & 0.001\\
+Lagged $|$GILD return$|$ (std.) & 0.055 & 0.024 & 0.024\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The full-sample model (Table~\ref{tab:arma}) has an AIC of 27,840.3 and a BIC of 27,921.6. Both regressors are statistically significant, but their effects are small, because a one-standard-deviation change moves the forecast by only about 0.06 to 0.09 percentage points while the daily standard deviation of returns is 2.1\%. The AR(4) and MA(4) coefficients are large with opposite signs, 0.602 and $-0.662$. The Ljung-Box test on the residuals gives $p=0.17$, so no autocorrelation is left (Figure~\ref{fig:resid}). The squared residuals, however, still fail the Ljung-Box test ($p<0.0001$), and the QQ plot shows heavy tails, so the variance is not constant. As a result, the standard errors, which assume constant variance, are probably too small.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.68\textwidth]{joo4.png}
+\caption{ARMA(4,4) residuals: (a) ACF, (b) PACF, (c) QQ plot, (d) ACF of squared residuals.}\label{fig:resid}
+\end{figure}
+
+\FloatBarrier
+\subsection{Forecast and Evaluation}
+I held out the last 60 trading days, from August to October 2026, and for each model I estimated the parameters on the earlier data, kept them fixed, and made one-step-ahead forecasts over the hold-out period. Lower RMSFE and MAE are better, and the hit rate is the share of days on which the forecast had the correct sign.
+
+\begin{table}[H]\centering
+\caption{60-day out-of-sample forecasts of returns}\label{tab:oos}
+\begin{tabular}{lrrr}
+\toprule
+Model & RMSFE & MAE & Hit rate\\
+\midrule
+Mean-only & 1.6520 & 1.3181 & 58.3\%\\
+AR(1) & 1.6526 & 1.3164 & 58.3\%\\
+ARMA(4,4) + exogenous & 1.6583 & 1.3385 & 53.3\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+No model beats the mean-only forecast (Table~\ref{tab:oos}), and ARMA(4,4) does worst of the three, with an RMSFE 0.006 higher than the mean-only model and a hit rate five points lower. The mean-only and AR(1) forecasts reach 58.3\% only because they are always slightly positive and most days in this window were up days, so that number does not show skill. With just 60 observations the gaps between the models are too small to mean much, and the fair conclusion is that none of them helps predict the mean return (Figure~\ref{fig:fc}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.66\textwidth]{failure.png}
+\caption{60-day one-step-ahead forecasts versus actual returns (ARMA(4,4) and AR(1) forecasts shown).}\label{fig:fc}
+\end{figure}
+
+\begin{table}[H]\centering
+\caption{Ex-ante forecast, November 2--6, 2026 (days 2 to 5 use average regressor values)}\label{tab:exante}
+\begin{tabular}{lrrr}
+\toprule
+Date & Forecast (\%) & SE & 95\% interval\\
+\midrule
+Nov 2 & 0.008 & 2.079 & $(-4.068,\ 4.084)$\\
+Nov 3 & $-0.395$ & 2.080 & $(-4.473,\ 3.682)$\\
+Nov 4 & $-0.175$ & 2.086 & $(-4.264,\ 3.913)$\\
+Nov 5 & $-0.055$ & 2.086 & $(-4.143,\ 4.034)$\\
+Nov 6 & $-0.001$ & 2.087 & $(-4.091,\ 4.089)$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Note that I made these forecasts as of October 30, 2026, and I have not scored them against later data. They (Table~\ref{tab:exante}) are tiny next to intervals of about $\pm 4.1\%$, and the forecast standard error of about 2.08 is almost the same as the unconditional standard deviation of daily returns, 2.095\%. The mean return is essentially unpredictable, which fits with market efficiency, and that is why the rest of the paper turns to volatility (Figure~\ref{fig:exante}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.54\textwidth]{dandy.png}
+\caption{Five-day ex-ante forecast with 95\% interval.}\label{fig:exante}
+\end{figure}
+
+%=====================================================================
+\section{Additional Model \#1: GARCH(1,1) with Student-$t$ Errors}
+\FloatBarrier
+\subsection{The Model}
+The residual tests in Section~3 reject constant variance, and the squared residuals are positively autocorrelated at every lag plotted (Figure~\ref{fig:resid}d), so a GARCH model \citep{engle,boll} lets today's variance depend on its own past:
+\begin{align*}
+r_t &= \mu + \phi\, r_{t-1} + \theta\, u_{t-1} + u_t,\qquad u_t=\sigma_t\varepsilon_t,\quad \varepsilon_t\sim t(\nu),\\
+\sigma_t^2 &= \omega + \alpha\, u_{t-1}^2 + \beta\,\sigma_{t-1}^2 .
+\end{align*}
+The model is estimated by maximum likelihood, and I use Student-$t$ errors because the kurtosis of GILD's returns is 9.2 (Table~\ref{tab:desc}).
+
+\begin{table}[H]\centering
+\caption{ARMA(1,1)-GARCH(1,1)-$t$, training sample (excluding the last 60 days)}
+\begin{tabular}{lrr}
+\toprule
+Parameter & Estimate & SE\\
+\midrule
+$\mu$ & 0.0579 & 0.0154\\
+AR(1) & 0.8264 & 0.0471\\
+MA(1) & $-0.8608$ & 0.0423\\
+$\omega$ & 0.0360 & 0.0076\\
+$\alpha$ (ARCH) & 0.0406 & 0.0042\\
+$\beta$ (GARCH) & 0.9509 & 0.0046\\
+$\nu$ & 4.590 & 0.257\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All coefficients are significant ($p<0.001$), and persistence is $\alpha+\beta=0.9915$, so a shock to variance has a half-life of about 81 trading days and the long-run daily standard deviation is about 2.06\%. The estimate $\nu\approx 4.6$ confirms that the tails are heavy.
+
+\FloatBarrier
+\subsection{The Rolling Baseline}
+In the Section~5 evaluation I refit GARCH-$t$ every 20 days on the last 1,500 days, the same schedule as the regression model, and on GILD its RMSE, in volatility units against $\sqrt{\RV_t}$, is 1.008 in 2014--2020 and 0.755 in 2020--2026. Its Mincer-Zarnowitz slope is also unstable, at 1.446 and then 0.410, so its forecasts first react too little and later react too much: one will notice the Mincer-Zarnowitz $R^2$ is 0.117 in the first window and 0.007 in the second. The basic problem is that GARCH-$t$ cannot know an earnings release is coming, so it treats every earnings spike as a surprise.
+
+\FloatBarrier
+\subsection{Giving GARCH-$t$ the Earnings Dates}
+To make the comparison fair, I used a version called GT\_A that multiplies GARCH-$t$'s variance on earnings days by a factor estimated on the training window. The factor is the average standardized squared residual on earnings days divided by the average on other days, and it is never allowed to fall below 1. GT\_M uses the same factor on predicted earnings days, while GJR\_A and EG\_A are GJR-GARCH \citep{gjr} and EGARCH \citep{nelson} with the same actual-date factor. On GILD, GT\_A beats plain GARCH-$t$ in both windows, with QLIKE gains of 0.062 ($p=0.030$) and 0.100 ($p=0.013$). On 11 other stocks the gains are 0.105 and 0.125 ($p<0.001$), and GT\_A is better for all 11 stocks in each window. GT\_A is therefore the benchmark the model in Section~5 has to beat, much like GARCH(1,1) is the standard benchmark in volatility forecast comparisons \citep{hl}.
+
+%=====================================================================
+\section{Additional Model \#2: HAR Regression with Earnings Terms (HAR\_E)}
+\FloatBarrier
+\subsection{Why this model}
+GARCH-$t$ has two weaknesses for a stock like GILD, since it learns about volatility only from squared close-to-close returns, which are very noisy, and it cannot know that an earnings release is scheduled. The data show that both matter, because the median overnight gap is 2.43\% on earnings reaction days and 0.37\% on other days, about 6.6 times larger. HAR\_E deals with both problems by using a less noisy daily variance measure and by putting the earnings calendar directly into the model.
+
+\FloatBarrier
+\subsection{Specification}
+\[
+\ln \RV_t = \beta_0 + \beta_1 \ln \RV_{t-1} + \beta_2 \ln \overline{\RV}^{(5)}_{t-1} + \beta_3 \ln \overline{\RV}^{(22)}_{t-1} + \beta_4 E_t + \beta_5 E_{t-1} + \beta_6 E_{t-2} + u_t ,
+\]
+Here $\overline{\RV}^{(k)}_{t-1}$ is the average of $\RV$ over the $k$ days ending at $t-1$, and $E_t$ is the earnings reaction-day indicator. I estimate the model by OLS on the last 1,500 days and refit it every 20 days, so each forecast uses only earlier data, and to turn the fitted log variance back into a variance forecast I take $\exp(\text{fitted value})$, apply a smearing bias correction \citep{duan}, and rescale to the squared-return level.
+
+\begin{table}[H]\centering\small
+\caption{Why each specification choice}
+\begin{tabular}{p{0.27\textwidth}p{0.40\textwidth}p{0.25\textwidth}}
+\toprule
+Choice & Reason & Evidence\\
+\midrule
+Dependent variable $\RV_t$ (gap$^2$ + range variance) & Earnings land in the overnight gap, and the range uses the whole day's path, so $\RV_t$ is far less noisy than $r_t^2$. & Median gap 6.6 times larger on earnings days\\
+Daily, weekly, monthly lags (1, 5, 22) & Standard HAR form \citep{corsi}. Three averages approximate long memory with plain OLS. & All three significant ($p\le 0.009$); coefficients sum to 0.66\\
+Logs & Forecasts stay positive and the heavy right tail is tamed. & --\\
+Earnings terms $E_t, E_{t-1}, E_{t-2}$ & Reaction days are the largest scheduled variance spikes; lags allow for post-earnings decay. & $E_t$: $t=14.5$; lags insignificant ($p>0.8$)\\
+Rolling OLS, 1,500 days, refit every 20 days & Same schedule as GARCH-$t$, so the comparison is fair and no forecast uses future data. & --\\
+Dates from EDGAR 8-K Item 2.02 & Free, exact filing times; filings after 4 pm New York time count for the next session. & 90 reaction days, 2004--2026\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+HAR leaves out the earnings terms, while HAR\_P replaces $E_t$ with a predicted reaction day, which is last year's date plus 364 days, along with a five-day window around it and the lagged actual days, so that it uses no look-ahead.
+
+\FloatBarrier
+\subsection{Estimation Results}
+\begin{table}[H]\centering\small
+\caption{Log-variance regressions on GILD, last 1,500 days (Newey-West $p$-values)}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{HAR\_E} & \multicolumn{3}{c}{HAR\_P}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Variable & Est. & $t$ & $p$ & Est. & $t$ & $p$\\
+\midrule
+Intercept & $-0.019$ & $-0.49$ & 0.623 & $-0.011$ & $-0.26$ & 0.793\\
+$\ln \RV$, 1 day & 0.189 & 5.30 & $<0.001$ & 0.186 & 5.05 & $<0.001$\\
+$\ln \RV$, 5-day avg & 0.140 & 2.62 & 0.009 & 0.143 & 2.67 & 0.008\\
+$\ln \RV$, 22-day avg & 0.332 & 5.78 & $<0.001$ & 0.332 & 5.63 & $<0.001$\\
+Earnings day & 2.181 & 14.49 & $<0.001$ & 0.798 & 3.17 & 0.002\\
+Predicted window & & & & 0.232 & 2.65 & 0.008\\
+Day after & $-0.033$ & $-0.24$ & 0.812 & $-0.170$ & $-1.26$ & 0.209\\
+Two days after & $-0.025$ & $-0.22$ & 0.825 & $-0.221$ & $-1.71$ & 0.087\\
+In-sample $R^2$ & 0.258 & & & 0.179 & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Variance is persistent at all three horizons, and according to the log regression a reaction day has about $\exp(2.181)\approx 8.9$ times the variance of a comparable ordinary day. That is not the same as the ratio of average variances, which is 4.4, and with predicted dates the effect shrinks to $\exp(0.798)\approx 2.2$ times, because last year's date often misses the true day. The in-sample $R^2$ is there for reference only.
+
+\FloatBarrier
+\subsection{Out-of-Sample Results on GILD}
+I evaluate the models on two non-overlapping windows of 1,600 trading days, 2014-03-11 to 2020-07-16 and 2020-07-17 to 2026-11-27, using GILD data from January 2000 through November 27, 2026. RMSE is measured in volatility units against $\sqrt{\RV_t}$, and the MZ $R^2$ and slope come from a Mincer-Zarnowitz regression \citep{mz} of $\RV_t$ on the forecast, where a slope of 1 is ideal. The OOS $R^2$ is computed on log variance relative to GARCH-$t$, so a positive value means the model beats GARCH-$t$.
+
+For the loss comparisons, let $y_t$ be a variance proxy and $h_t$ a model's variance forecast. The QLIKE loss is $L(h_t,y_t)=y_t/h_t-\ln(y_t/h_t)-1$ \citep{patton}, which still ranks forecasts correctly when the proxy is noisy, and squared-return loss uses $y_t=r_t^2$ while range-based loss uses $y_t=\RV_t$. The QLIKE gain of model A over model B is the average of $L_B-L_A$ over the window, so a positive gain means A is better, and the $p$-values come from a Diebold--Mariano-type test \citep{dm} on the daily loss differences, with Newey--West standard errors \citep{nw} to allow for autocorrelation. The OOS $R^2$ versus GARCH-$t$ is $1-\sum_t(\ln \RV_t-\ln \hat h_t)^2\big/\sum_t(\ln \RV_t-\ln \hat h^{GT}_t)^2$, where $\hat h_t$ is the model's forecast and $\hat h^{GT}_t$ is GARCH-$t$'s forecast, and the MZ $R^2$ and slope come from regressing $\RV_t$ on the forecast.
+
+\begin{table}[H]\centering\footnotesize
+\caption{Forecast accuracy on GILD}\label{tab:acc}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{RMSE} & \multicolumn{2}{c}{MZ $R^2$} & \multicolumn{2}{c}{MZ slope} & \multicolumn{2}{c}{OOS $R^2$ vs GT}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+Model & 14--20 & 20--26 & 14--20 & 20--26 & 14--20 & 20--26 & 14--20 & 20--26\\
+\midrule
+GT (GARCH-$t$) & 1.008 & 0.755 & 0.117 & 0.007 & 1.446 & 0.410 & 0.000 & 0.000\\
+GT\_A & 0.988 & 0.704 & 0.120 & 0.181 & 0.690 & 0.645 & 0.024 & 0.058\\
+GT\_M & 1.037 & 0.754 & 0.070 & 0.040 & 0.665 & 0.569 & $-0.031$ & $-0.011$\\
+GJR\_A & 1.001 & 0.715 & 0.100 & 0.169 & 0.574 & 0.615 & 0.086 & 0.044\\
+EG\_A & 0.999 & 0.692 & 0.100 & 0.199 & 0.559 & 0.673 & 0.032 & 0.081\\
+HAR & 0.952 & 0.735 & 0.152 & 0.027 & 1.333 & 0.662 & 0.167 & 0.077\\
+\textbf{HAR\_E} & \textbf{0.905} & \textbf{0.659} & 0.139 & 0.192 & 0.769 & 0.815 & \textbf{0.278} & \textbf{0.224}\\
+HAR\_P & 0.937 & 0.718 & 0.164 & 0.060 & 1.285 & 0.902 & 0.189 & 0.109\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+HAR\_E has the lowest RMSE and the highest log-variance OOS $R^2$ in both windows (Table~\ref{tab:acc}), but it does not lead on MZ $R^2$, since HAR\_P at 0.164 and HAR at 0.152 are higher in 2014--2020 and EG\_A at 0.199 is slightly higher in 2020--2026. MZ $R^2$ is low for every model because the target is a noisy daily proxy, so the ranking of the models matters more than the level.
+
+\begin{table}[H]\centering\small
+\caption{QLIKE comparisons on GILD (squared-return loss; positive gain means the first model is better)}\label{tab:qlike}
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{2014--2020} & \multicolumn{2}{c}{2020--2026}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Comparison & Gain & $p$ & Gain & $p$\\
+\midrule
+HAR\_E vs GT & 0.127 & $<0.001$ & 0.122 & 0.003\\
+HAR\_E vs GT\_A & 0.065 & $<0.001$ & 0.021 & 0.102\\
+HAR\_E vs GJR\_A & 0.075 & 0.008 & 0.027 & 0.041\\
+HAR\_E vs EG\_A & 0.069 & $<0.001$ & 0.014 & 0.324\\
+GT\_A vs GT (value of earnings dates) & 0.062 & 0.030 & 0.100 & 0.013\\
+HAR\_E vs HAR\_P (value of actual dates) & 0.055 & 0.059 & 0.076 & 0.003\\
+HAR\_P vs GT (no look-ahead) & 0.072 & 0.001 & 0.045 & 0.050\\
+HAR\_P vs GT\_M (no look-ahead) & 0.049 & 0.012 & 0.013 & 0.371\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The range-based loss gives gains with the same sign in every row of Table~\ref{tab:qlike}, so the direction of the results does not depend on which proxy I use. Figure~\ref{fig:cum} shows how HAR\_E's gain over GT\_A builds up over each window, and Figure~\ref{fig:last250} compares the forecasts with the variance proxy over the last 250 days.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.66\textwidth]{cumgains.png}
+\caption{Cumulative QLIKE gain of HAR\_E over GT\_A on GILD in the two windows (rising means HAR\_E is better).}\label{fig:cum}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.66\textwidth]{cool_one.png}
+\caption{GILD, last 250 days: realized variance proxy and forecasts from GARCH-$t$, GARCH-$t$ with earnings multiplier, and HAR\_E (daily volatility, \%).}\label{fig:last250}
+\end{figure}
+
+\FloatBarrier
+\subsection{Is the Result Specific to GILD? Eleven Other Stocks}
+To check that HAR\_E is not just tuned to GILD, I ran the same code on 11 stocks that I had not used anywhere else, four of them health-care stocks (UNH, MDT, TMO, SYK) and seven of them not (KO, PEP, JPM, WMT, HD, CAT, IBM). There are four primary tests in each window, each with $\alpha=0.05/4=0.0125$, and a test passes if $p<\alpha$, the gain is at least 0.01, at least 70\% of the stocks improve, and the range-proxy gain is positive.
+
+\begin{table}[H]\centering\small
+\caption{Pre-declared primary tests on 11 stocks (positive gain means the first model is better)}
+\begin{tabular}{llrrrcc}
+\toprule
+Test & Window & Gain & $p$ & Holm $p$ & Stocks better & Result\\
+\midrule
+HAR\_E vs GT\_A & 2014--20 & 0.035 & 0.0002 & 0.0006 & 9/11 & Pass\\
+ & 2020--26 & 0.027 & $<$0.0001 & $<$0.0001 & 11/11 & Pass\\
+HAR\_E vs GJR\_A & 2014--20 & 0.020 & 0.169 & 0.339 & 8/11 & Fail\\
+ & 2020--26 & 0.022 & 0.003 & 0.006 & 10/11 & Pass\\
+HAR\_E vs EG\_A & 2014--20 & 0.004 & 0.700 & 0.700 & 7/11 & Fail\\
+ & 2020--26 & 0.012 & 0.092 & 0.092 & 7/11 & Fail\\
+HAR\_P vs GT\_M & 2014--20 & 0.041 & $<$0.0001 & $<$0.0001 & 8/11 & Pass\\
+ & 2020--26 & 0.036 & 0.0001 & 0.0003 & 11/11 & Pass\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three of the four tests pass in 2020--2026 and two of four pass in 2014--2020, so this is not a clean sweep, and while HAR\_E clearly beats the earnings-aware GARCH-$t$ and, in 2020--2026, GJR\_A, it does not significantly beat EGARCH. Table~\ref{tab:pooled}, pooled over the 11 stocks, shows where the gain comes from.
+
+\begin{table}[H]\centering\small
+\caption{Descriptive comparisons pooled over 11 stocks (QLIKE gain; positive means the first model is better)}\label{tab:pooled}
+\begin{tabular}{lrrl}
+\toprule
+Comparison & 2014--20 & 2020--26 & Stocks better\\
+\midrule
+HAR\_E vs HAR (value of earnings terms) & 0.101 & 0.116 & 11/11 in both\\
+HAR vs GT (value of the range-based regression) & 0.039 & 0.036 & 9/11, 11/11\\
+GT\_A vs GT (value of dates for GARCH) & 0.105 & 0.125 & 11/11 in both\\
+HAR\_E vs HAR\_P (value of actual dates) & 0.055 & 0.073 & 11/11 in both\\
+HAR\_P vs GT\_A (predicted vs actual dates) & $-0.021$ & $-0.046$ & 4/11, 2/11\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All of these gains are significant at $p<0.001$ except HAR\_P versus GT\_A, where $p=0.11$ in 2014--2020 and $p=0.001$ in 2020--2026, and the sector split is more mixed. In 2020--2026 HAR\_E beats GT\_A in health care (gain 0.025, 4 of 4 stocks, $p=0.005$) and in the other sectors (0.028, 7 of 7, $p<0.001$), but in 2014--2020 the health-care group shows no significant gain (0.005, 2 of 4, $p=0.73$) while the other sectors do (0.052, 7 of 7, $p<0.001$).
+
+\begin{table}[H]\centering\small
+\caption{Forecast accuracy averaged over 11 stocks}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{RMSE} & \multicolumn{2}{c}{MZ $R^2$} & \multicolumn{2}{c}{OOS $R^2$ vs GT}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Model & 14--20 & 20--26 & 14--20 & 20--26 & 14--20 & 20--26\\
+\midrule
+GT & 0.794 & 0.838 & 0.237 & 0.033 & 0 & 0\\
+GT\_A & 0.771 & 0.785 & 0.222 & 0.173 & 0.048 & 0.058\\
+GJR\_A & 0.767 & 0.780 & 0.230 & 0.185 & 0.065 & 0.072\\
+EG\_A & 0.755 & 0.763 & 0.223 & 0.198 & 0.118 & 0.080\\
+HAR & 0.789 & 0.816 & 0.210 & 0.054 & 0.104 & 0.010\\
+\textbf{HAR\_E} & \textbf{0.749} & \textbf{0.724} & 0.197 & 0.219 & \textbf{0.220} & \textbf{0.159}\\
+HAR\_P & 0.775 & 0.792 & 0.217 & 0.097 & 0.140 & 0.051\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+HAR\_E again has the lowest RMSE and the highest log-variance OOS $R^2$ in both windows, and in 2020--2026 its Mincer-Zarnowitz slope is also closer to 1 than GARCH-$t$'s, at 0.943 against 0.580. In 2014--2020, however, its average MZ $R^2$ is below plain GARCH-$t$'s, 0.197 against 0.237, so MZ $R^2$ cannot be the main measure of success.
+\FloatBarrier
+
+\FloatBarrier
+\subsection{Why HAR\_E Rather Than GARCH-$t$}
+The simplest reason to prefer HAR\_E is that it forecasts better. The model's gain comes from exactly the two things GARCH-$t$ is missing: the earnings terms add about 0.10 to 0.12 QLIKE, from HAR\_E versus HAR, and the range-based regression adds about 0.04 from HAR versus GT. Giving GARCH-$t$ the earnings dates helps it by 0.10 to 0.13 also. This tells me the earnings information is real and not just an artifact of my regression.
+
+HAR\_E also holds up against a fair rival. Compared with a GARCH-$t$ that has the same dates, it has a positive gain in every window and sample. The gain is significant on GILD in 2014--2020 and on the 11 stocks in both windows, where HAR\_E is better for 9 of 11 and then 11 of 11 stocks. A version without look-ahead works too: HAR\_P beats the GARCH benchmark with the same predicted dates on the 11 stocks in both windows ($p<0.001$), and it beats plain GARCH-$t$ on GILD in both windows ($p=0.001$ and $0.050$). Finally, HAR\_E is simple, as it is a linear regression that is easy to refit and interpret, and its forecasts are always positive.
+
+\FloatBarrier
+\subsection{Limitations}
+The foremost limitation to my results is that before the final GILD run, I decided HAR\_E would be preferred if it beat GT\_A with $p<0.05$ in the 2020--2026 window. It did not, with a gain of 0.021 and $p=0.102$, so under that rule I would have fallen back to GT\_A. I still present HAR\_E because it has the best accuracy in both windows and beats GT\_A on 11 other stocks and in the earlier GILD window. 
+
+Further, EGARCH is the toughest rival: HAR\_E does not significantly beat EG\_A on the 11 stocks ($p=0.092$ and $0.700$) or on GILD in 2020--2026 ($p=0.324$), and EG\_A has a slightly higher MZ $R^2$ on GILD in that window. In addition, HAR\_E's edge over GT\_A is not significant for the four health-care stocks in 2014--2020, even though it is significant for GILD itself.
+
+Two other limits come from the data, first because HAR\_E assumes the earnings date is known in advance. HAR\_P removes that assumption, but it is weaker than GARCH-$t$ with actual dates, so a true announced-date calendar would help. Second, the target is the squared gap plus range variance and not intraday realized variance, which is why the $R^2$ values are low. Finally, I developed the specification on GILD's data after looking at alternatives, so the GILD results may be too optimistic. 
+
+%=====================================================================
+\section{Conclusion}
+GILD's daily returns are very hard to predict. ARMA and AR models do not beat a constant-mean forecast out of sample, which is what we would expect if the market is efficient. Volatility, by contrast, is persistent and can be forecast, and a GARCH(1,1) model with Student-$t$ errors is a strong baseline. The biggest improvement comes from knowing when earnings will be released. According to the log regression, an earnings reaction day has about 8.9 times the variance of a comparable ordinary day. A rolling HAR regression that adds the earnings terms to the daily range and to volatility over several horizons gives the lowest RMSE and the highest log-variance out-of-sample $R^2$ in two separate 1,600-day windows, both on GILD and on 11 other stocks. It also beats plain GARCH-$t$ significantly in both windows. When GARCH-$t$ is given the same earnings dates, HAR\_E still wins on the 11 stocks. On GILD alone, however, its recent edge is not significant ($p=0.10$), and EGARCH with the same adjustment is a close competitor.
+
+The project has several limits. The daily variance proxy is noisy, the model assumes earnings dates are known in advance, and I selected the model using this same stock. With more time and data, I would first use intraday realized variance, which measures volatility more precisely than the daily range. Next, I would test the chosen model on data from after the sample ends and swap the filing dates for an announced earnings calendar to remove the look-ahead. Finally, I would repeat the analysis for more firms and sectors.
+
+%=====================================================================
+\section*{Data and Code Availability}
+The R code that reproduces the tables and figures in this paper is available at
+\url{https://github.com/seanhegede/Financial-Econometrics-Capstone-Source-Code}. It was written with the help of the
+\emph{R Guide for Introductory Econometrics for Finance} \citep{wichmann}, which
+accompanies the fourth edition of Chris Brooks's textbook. Generative AI tools were used sparingly throughout the paper to aid with debugging and visual formatting purposes in R and LaTeX. 
+
+\begingroup\small\setlength{\itemsep}{0pt}\begin{thebibliography}{99}
+\bibitem{boll} Bollerslev, T. (1986). Generalized autoregressive conditional heteroskedasticity. \emph{Journal of Econometrics}, 31(3), 307--327.
+\bibitem{corsi} Corsi, F. (2009). A simple approximate long-memory model of realized volatility. \emph{Journal of Financial Econometrics}, 7(2), 174--196.
+\bibitem{dm} Diebold, F. X., and Mariano, R. S. (1995). Comparing predictive accuracy. \emph{Journal of Business \& Economic Statistics}, 13(3), 253--263.
+\bibitem{duan} Duan, N. (1983). Smearing estimate: a nonparametric retransformation method. \emph{Journal of the American Statistical Association}, 78(383), 605--610.
+\bibitem{engle} Engle, R. F. (1982). Autoregressive conditional heteroscedasticity. \emph{Econometrica}, 50(4), 987--1007.
+\bibitem{gjr} Glosten, L. R., Jagannathan, R., and Runkle, D. E. (1993). On the relation between the expected value and the volatility of the nominal excess return on stocks. \emph{Journal of Finance}, 48(5), 1779--1801.
+\bibitem{hl} Hansen, P. R., and Lunde, A. (2005). A forecast comparison of volatility models: does anything beat a GARCH(1,1)? \emph{Journal of Applied Econometrics}, 20(7), 873--889.
+\bibitem{mz} Mincer, J., and Zarnowitz, V. (1969). The evaluation of economic forecasts. In \emph{Economic Forecasts and Expectations}, NBER.
+\bibitem{nelson} Nelson, D. B. (1991). Conditional heteroskedasticity in asset returns: a new approach. \emph{Econometrica}, 59(2), 347--370.
+\bibitem{nw} Newey, W. K., and West, K. D. (1987). A simple, positive semi-definite, heteroskedasticity and autocorrelation consistent covariance matrix. \emph{Econometrica}, 55(3), 703--708.
+\bibitem{park} Parkinson, M. (1980). The extreme value method for estimating the variance of the rate of return. \emph{Journal of Business}, 53(1), 61--65.
+\bibitem{patton} Patton, A. J. (2011). Volatility forecast comparison using imperfect volatility proxies. \emph{Journal of Econometrics}, 160(1), 246--256.
+\bibitem{wichmann} Wichmann, R., and Brooks, C. (2019). \emph{R Guide for Introductory Econometrics for Finance}. Cambridge University Press.
+\bibitem{gild} Gilead Sciences, Inc. (2026). \emph{Gilead Sciences announces third quarter 2026 financial results.} \url{https://www.gilead.com/news/news-details/2026/gilead-sciences-announces-third-quarter-2026-financial-results}
+\bibitem{data} Data: Yahoo Finance, \url{https://finance.yahoo.com}; U.S. Securities and Exchange Commission, EDGAR, \url{https://www.sec.gov/edgar}.
+\end{thebibliography}\endgroup
+
+\end{document}
