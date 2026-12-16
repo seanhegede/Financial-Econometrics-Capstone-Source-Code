@@ -37,8 +37,6 @@ The notebook is organized as follows:
 - **Earnings dates:** SEC EDGAR 8-K filings 
 - **Sample:** the return analysis runs through October 30, 2026, and the volatility analysis through November 27, 2026
 
-The data are downloaded when the notebook runs, so no data files are needed.
-
 **Comparison stocks:** UNH, MDT, TMO, SYK, KO, PEP, JPM, WMT, HD, CAT and IBM. XOM is also in the code but is dropped because it has too few Item 2.02 filings.
 
 ## How to Run
