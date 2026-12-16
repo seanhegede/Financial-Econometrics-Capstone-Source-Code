@@ -1,8 +1,5 @@
 # Predicting Gilead's Volatility: Earnings Days, the Daily Range, and Beyond GARCH
 
-Undergraduate Financial Econometrics capstone, Department of Economics, University of San Francisco.
-**Author:** Sean Hegede
-
 ## Overview
 
 This project asks two questions about Gilead Sciences (GILD) stock:
