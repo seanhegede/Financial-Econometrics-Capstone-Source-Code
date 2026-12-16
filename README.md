@@ -20,7 +20,7 @@ The short answer is that returns are very hard to predict, while volatility is m
 | File | Description |
 |---|---|
 | `fin_econfinal.ipynb` | R notebook with all code and saved output |
-| `fin_econometrics.pdf` | The full paper |
+| `beyond_garch.pdf` | The full paper |
 
 The notebook is organized as follows:
 
