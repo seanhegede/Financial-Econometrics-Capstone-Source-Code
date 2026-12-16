@@ -34,7 +34,7 @@ The notebook is organized as follows:
 ## Data
 
 - **Prices and volume:** Yahoo Finance, via `quantmod` (GILD, S&P 500, IBB, VIX and the comparison stocks)
-- **Earnings dates:** SEC EDGAR 8-K filings with Item 2.02; filings after 4 pm New York time count for the next session
+- **Earnings dates:** SEC EDGAR 8-K filings 
 - **Sample:** the return analysis runs through October 30, 2026, and the volatility analysis through November 27, 2026
 
 The data are downloaded when the notebook runs, so no data files are needed.
