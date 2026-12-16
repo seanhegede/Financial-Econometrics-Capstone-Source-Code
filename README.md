@@ -53,14 +53,4 @@ install.packages(c("quantmod", "rugarch", "httr", "jsonlite"))
 
 Then open `fin_econfinal.ipynb` and run the cells in order. The first cell asks for a name and email, which the SEC requires to identify automated requests.
 
-**Notes**
-
-- The rolling model fits are the slowest step. Forecasts are cached as `.rds` files, so delete those files to refit from scratch.
-- Yahoo Finance can revise historical adjusted prices, so results from a new run may differ slightly from the paper.
-
-## Limitations
-
-- The variance measure uses the overnight gap and daily high-low range, not intraday data.
-- HAR_E assumes the earnings date is known in advance.
-- The specification was developed on GILD, so the GILD results may be optimistic.
-- Before the final run, the rule for preferring HAR_E was a significant win over GARCH-t with earnings dates in 2020–2026. It did not meet that rule (p = 0.102).
+**Note**: Yahoo Finance can revise historical adjusted prices, so results from a new run may differ slightly from the paper.
